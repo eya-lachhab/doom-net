@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DOOM-NET: Which Doomsday Survivor Are You?</title>
+<style>
+:root{--bg:#f3f2ec;--card:#fff;--text:#14181a;--muted:#5c6b64;--ac:#0e7a4a;--ac2:#a97a00;--line:#d9ddd5;--glow:rgba(14,122,74,.12);
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#07100c;--card:#0f1b15;--text:#e7efe9;--muted:#8aa196;--ac:#36e08c;--ac2:#f5c242;--line:#1f3329;--glow:rgba(54,224,140,.14)}}
+:root[data-theme="dark"]{--bg:#07100c;--card:#0f1b15;--text:#e7efe9;--muted:#8aa196;--ac:#36e08c;--ac2:#f5c242;--line:#1f3329;--glow:rgba(54,224,140,.14)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(900px 500px at 80% -10%,var(--glow),transparent),var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;min-height:100vh}
+main{max-width:680px;margin:0 auto;padding:28px 18px 60px}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(34px,8vw,56px);line-height:1;margin:6px 0 10px;letter-spacing:-.02em}
+h1 span{color:var(--ac)}
+.tag{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--ac2);font-weight:600}
+p{line-height:1.55;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:14px;padding:14px 16px;text-align:left;width:100%;margin:6px 0;transition:.15s}
+button:hover:not(:disabled){border-color:var(--ac);transform:translateY(-1px)}
+button.go{background:var(--ac);color:#04120b;font-weight:700;text-align:center;border:0}
+button:disabled{opacity:.5;cursor:wait}
+.bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden;margin-bottom:16px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));transition:.3s}
+.q{font-size:20px;font-weight:600;margin:0 0 10px;line-height:1.3}
+.hide{display:none}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted)}
+svg{width:100%;height:auto;display:block}
+.prob{display:grid;grid-template-columns:130px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin:7px 0}
+.prob b{display:block;height:8px;border-radius:9px;background:var(--line);overflow:hidden}
+.prob b i{display:block;height:100%;background:var(--ac)}
+.prob.top b i{background:var(--ac2)}
+.big{font-family:Georgia,serif;font-size:clamp(28px,7vw,42px);margin:4px 0;color:var(--ac)}
+.odds{display:flex;gap:12px;margin:12px 0}
+.odds div{flex:1;border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.odds strong{display:block;font-size:26px;color:var(--ac2)}
+.row{display:flex;gap:10px}.row button{text-align:center}
+@media(max-width:480px){.prob{grid-template-columns:100px 1fr 40px}}
+</style>
+</head>
+<body>
+<main>
+<div class="tag">Avengers: Doomsday · Field Assessment</div>
+<h1>DOOM<span>-NET</span></h1>
+<p>A tiny neural classifier trained live in your browser on Marvel archetype data. Answer 8 questions, and it tells you which Doomsday survivor you are.</p>
+
+<section id="intro" class="card">
+<div class="mono" id="status">Initializing Doom-Net… training softmax network</div>
+<svg viewBox="0 0 400 110" id="loss" aria-label="Training loss curve"><rect width="400" height="110" fill="none"/><polyline id="line" fill="none" stroke="var(--ac)" stroke-width="2"/></svg>
+<div class="mono" id="stats">epoch 0 · loss –</div>
+<button class="go" id="start" disabled>Begin assessment</button>
+</section>
+
+<section id="quiz" class="card hide">
+<div class="bar"><i id="pb"></i></div>
+<div class="mono" id="qn"></div>
+<p class="q" id="qt"></p>
+<div id="opts"></div>
+</section>
+
+<section id="result" class="hide">
+<div class="card">
+<div class="tag">Doom-Net classifies you as</div>
+<div class="big" id="rname"></div>
+<p id="rtag"></p>
+<div class="odds"><div><strong id="odds">–</strong><span class="mono">survival odds</span></div><div><strong id="conf">–</strong><span class="mono">model confidence</span></div></div>
+<svg viewBox="0 0 300 260" id="radar" aria-label="Trait radar chart"></svg>
+</div>
+<div class="card"><div class="tag">Network output (softmax)</div><div id="probs"></div></div>
+<div class="row"><button class="go" id="share">Copy my result</button><button id="again">Retake</button></div>
+<p class="mono" id="msg"></p>
+</section>
+<p class="mono" style="margin-top:28px">Unofficial fan-made project. Not affiliated with or endorsed by Marvel or Disney. Marvel characters and titles belong to their owners.</p>
+</main>
+
+<script>
+const DIMS=["Intellect","Might","Mysticism","Order","Chaos","Heart"];
+const ARCH=[
+{n:"Latverian Loyalist",c:[.7,.5,.2,.95,.1,.2],s:.62,t:"You looked at Doom’s throne and saw competence. Under his rule the trains run on time, and you’d be the one scheduling them."},
+{n:"Resistance Architect",c:[.95,.2,.2,.4,.3,.7],s:.55,t:"A Reed Richards in spirit: blueprints, whiteboards, and a plan for the plan. You win wars with spreadsheets and sheer stubbornness."},
+{n:"Variant Runner",c:[.5,.4,.3,.1,.9,.5],s:.7,t:"You’ve already jumped three universes today. Incursions are just commuting. Nobody can pin you to a canon."},
+{n:"Sorcerer Adept",c:[.6,.3,.95,.5,.4,.6],s:.66,t:"Kamar-Taj dropout energy. You trust runes over radar, and somehow the Vishanti keep answering your calls."},
+{n:"Street-Level Brawler",c:[.3,.9,.1,.3,.6,.8],s:.5,t:"No cosmic powers, no problem. You fight for the block, the bodega and the people nobody writes crossover events for."},
+{n:"Latverian Double Agent",c:[.85,.3,.3,.6,.6,.2],s:.74,t:"You wear Doom’s colors and carry someone else’s secrets. Every Doombot thinks you’re the good kind of obedient."}];
+const Q=[
+["Incursion alert: another Earth is about to collide with yours. First move?",[["Run the collision math",[3,0,1,0,0,0]],["Evacuate civilians",[0,0,0,0,0,3]],["Punch the other Earth",[0,3,0,0,1,1]],["Ask the Sorcerer Supreme which timeline is canon",[0,0,3,1,0,0]]]],
+["Doom offers you a seat on his Battleworld council.",[["Accept: order beats chaos",[1,0,0,3,0,0]],["Accept, then quietly sabotage",[2,0,0,1,2,0]],["Refuse. Loudly.",[0,1,0,0,1,2]],["Ask what the Beyonders think",[0,0,2,0,2,0]]]],
+["Your siege toolkit:",[["A Doombot hacking rig",[3,0,0,1,0,0]],["An enchanted relic",[0,0,3,0,1,0]],["Vibranium knuckles",[0,3,0,0,0,1]],["A suspicious portal gun",[0,0,1,0,3,0]]]],
+["Which book do you cite in arguments?",[["Secret Wars (2015): god-Doom era",[2,0,1,2,0,0]],["Fantastic Four #5: the first Doom",[1,0,0,1,0,2]],["Hickman’s Avengers: the Incursions",[3,0,0,0,1,0]],["Any What If…? issue",[0,0,0,0,3,1]]]],
+["Crossing the Latverian border:",[["With flawless forged papers",[2,0,0,0,2,0]],["Through the front gate, swinging",[0,3,0,0,1,1]],["Astral projection",[0,0,3,0,0,0]],["Walk in as an ambassador",[1,0,0,3,0,0]]]],
+["A teammate goes down mid-battle.",[["Save them. Strategy be damned.",[0,0,0,0,0,3]],["Finish the mission",[2,0,0,2,0,0]],["Time-loop the moment",[0,0,2,0,2,0]],["Find who did it",[0,3,0,0,1,0]]]],
+["Your fatal flaw:",[["Pride",[1,1,0,2,0,0]],["Recklessness",[0,2,0,0,2,0]],["Feeling too much",[0,0,0,0,0,3]],["Curiosity",[2,0,1,0,1,0]]]],
+["You get Doom’s Time Platform for 60 seconds.",[["Rewrite the timeline",[1,0,2,0,2,0]],["Shut it down forever",[1,0,0,2,0,1]],["Smash it",[0,3,0,0,1,0]],["Hand it to Reed",[2,0,0,0,0,2]]]]];
+
+const $=id=>document.getElementById(id);
+const norm=v=>{const m=Math.max(...v,1e-9);return v.map(x=>x/m)};
+const K=ARCH.length,D=DIMS.length;
+function randn(){return Math.sqrt(-2*Math.log(Math.random()||1e-9))*Math.cos(2*Math.PI*Math.random())}
+
+// ---- Tiny ML: softmax regression trained by gradient descent ----
+function makeData(n){const X=[],y=[];
+ for(let i=0;i<n;i++){const k=i%K;
+  X.push(norm(ARCH[k].c.map(v=>Math.max(0,v+randn()*.22))));y.push(k)}
+ return {X,y}}
+const train=makeData(1800),test=makeData(600);
+let W=Array.from({length:D},()=>Array(K).fill(0)),B=Array(K).fill(0);
+function softmax(x){const z=B.map((b,k)=>b+x.reduce((s,xi,d)=>s+xi*W[d][k],0));
+ const m=Math.max(...z),e=z.map(v=>Math.exp(v-m)),s=e.reduce((a,b)=>a+b,0);return e.map(v=>v/s)}
+function step(lr){const gW=W.map(r=>r.map(()=>0)),gB=Array(K).fill(0);let loss=0;
+ train.X.forEach((x,i)=>{const p=softmax(x);loss-=Math.log(p[train.y[i]]+1e-9);
+  for(let k=0;k<K;k++){const g=p[k]-(train.y[i]===k?1:0);gB[k]+=g;for(let d=0;d<D;d++)gW[d][k]+=g*x[d]}});
+ const n=train.X.length;
+ for(let d=0;d<D;d++)for(let k=0;k<K;k++)W[d][k]-=lr*gW[d][k]/n;
+ for(let k=0;k<K;k++)B[k]-=lr*gB[k]/n;return loss/n}
+function acc(s){let c=0;s.X.forEach((x,i)=>{const p=softmax(x);if(p.indexOf(Math.max(...p))===s.y[i])c++});return c/s.X.length}
+
+const EP=220,hist=[];let ep=0;
+function tick(){for(let i=0;i<5&&ep<EP;i++){hist.push(step(1.4));ep++}
+ const mx=Math.max(...hist),pts=hist.map((l,i)=>`${(i/(EP-1))*400},${105-(l/mx)*95}`).join(" ");
+ $("line").setAttribute("points",pts);
+ $("stats").textContent=`epoch ${ep}/${EP} · loss ${hist[hist.length-1].toFixed(3)}`;
+ if(ep<EP)requestAnimationFrame(tick);else{
+  $("status").textContent=`Doom-Net trained · held-out accuracy ${(acc(test)*100).toFixed(1)}%`;
+  $("start").disabled=false}}
+requestAnimationFrame(tick);
+
+// ---- Quiz ----
+let qi=0,score=Array(D).fill(0);
+const maxPer=Array(D).fill(0);Q.forEach(q=>q[1].forEach(()=>0));
+Q.forEach(q=>{for(let d=0;d<D;d++)maxPer[d]+=Math.max(...q[1].map(o=>o[1][d]))});
+$("start").onclick=()=>{$("intro").classList.add("hide");$("quiz").classList.remove("hide");qi=0;score=Array(D).fill(0);show()};
+function show(){const [t,o]=Q[qi];$("pb").style.width=(qi/Q.length*100)+"%";
+ $("qn").textContent=`Question ${qi+1} of ${Q.length}`;$("qt").textContent=t;
+ const box=$("opts");box.innerHTML="";
+ o.forEach(([label,v])=>{const b=document.createElement("button");b.textContent=label;
+  b.onclick=()=>{v.forEach((x,d)=>score[d]+=x);qi++;qi<Q.length?show():finish()};box.appendChild(b)})}
+let last=null;
+function finish(){$("quiz").classList.add("hide");$("result").classList.remove("hide");
+ const raw=score.map((s,d)=>s/(maxPer[d]||1)),x=norm(raw),p=softmax(x);
+ const top=p.indexOf(Math.max(...p)),a=ARCH[top];
+ const odds=Math.round(Math.min(97,Math.max(3,(p.reduce((s,pk,k)=>s+pk*ARCH[k].s,0)*100)+(x[0]+x[1]-1)*8)));
+ last={name:a.n,odds,conf:Math.round(p[top]*100)};
+ $("rname").textContent=a.n;$("rtag").textContent=a.t;
+ $("odds").textContent=odds+"%";$("conf").textContent=last.conf+"%";
+ $("probs").innerHTML=ARCH.map((r,k)=>({r,k,v:p[k]})).sort((u,v)=>v.v-u.v).map((o,i)=>
+  `<div class="prob ${i?"":"top"}"><span>${o.r.n}</span><b><i style="width:${(o.v*100).toFixed(1)}%"></i></b><span>${(o.v*100).toFixed(0)}%</span></div>`).join("");
+ radar(x,a.c)}
+function radar(x,c){const cx=150,cy=130,R=95;let s="";
+ [.33,.66,1].forEach(f=>{s+=`<polygon points="${DIMS.map((_,i)=>pt(i,R*f)).join(" ")}" fill="none" stroke="var(--line)"/>`});
+ DIMS.forEach((d,i)=>{const [lx,ly]=pt(i,R+18).split(",");s+=`<line x1="${cx}" y1="${cy}" x2="${pt(i,R).split(",")[0]}" y2="${pt(i,R).split(",")[1]}" stroke="var(--line)"/><text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="var(--muted)">${d}</text>`});
+ s+=`<polygon points="${c.map((v,i)=>pt(i,R*v)).join(" ")}" fill="none" stroke="var(--ac2)" stroke-dasharray="4 3"/>`;
+ s+=`<polygon points="${x.map((v,i)=>pt(i,R*v)).join(" ")}" fill="var(--ac)" fill-opacity=".25" stroke="var(--ac)" stroke-width="2"/>`;
+ $("radar").innerHTML=s;
+ function pt(i,r){const t=-Math.PI/2+i*2*Math.PI/D;return `${(cx+r*Math.cos(t)).toFixed(1)},${(cy+r*Math.sin(t)).toFixed(1)}`}}
+$("again").onclick=()=>{$("result").classList.add("hide");$("quiz").classList.remove("hide");qi=0;score=Array(D).fill(0);show();scrollTo(0,0)};
+$("share").onclick=async()=>{const t=`I’m a ${last.name} in the Avengers: Doomsday Doom-Net classifier: ${last.odds}% survival odds, ${last.conf}% model confidence. Which survivor are you?`;
+ try{if(navigator.share){await navigator.share({text:t});return}}catch(e){}
+ try{await navigator.clipboard.writeText(t);$("msg").textContent="Copied. Paste it anywhere."}catch(e){$("msg").textContent=t}};
+</script>
+</body>
+</html>
